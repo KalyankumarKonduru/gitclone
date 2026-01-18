@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"compress/zlib"
+	"crypto/sha1"
 	"fmt"
 	"os"
 )
@@ -16,6 +19,8 @@ func main() {
 	switch command {
 	case "init":
 		initRepo()
+	case "hash-object":
+		hashObject()
 	default:
 		fmt.Printf("unknown command: %s\n", command)
 		os.Exit(1)
@@ -55,4 +60,52 @@ func initRepo() {
 	}
 
 	fmt.Printf("Initialized empty Git repository in %s/.git/\n", cwd)
+}
+
+func hashObject() {
+	if len(os.Args) < 4 {
+		fmt.Println("usage: mygit hash-object -w <file>")
+		os.Exit(1)
+	}
+
+	flag := os.Args[2]
+	if flag != "-w" {
+		fmt.Println("usage: mygit hash-object -w <file>")
+		os.Exit(1)
+	}
+
+	filepath := os.Args[3]
+
+	content, err := os.ReadFile(filepath)
+	if err != nil {
+		fmt.Printf("failed to read file: %s\n", err)
+		os.Exit(1)
+	}
+
+	header := fmt.Sprintf("blob %d\x00", len(content))
+	store := append([]byte(header), content...)
+
+	hash := sha1.Sum(store)
+	hashStr := fmt.Sprintf("%x", hash)
+
+	var compressed bytes.Buffer
+	w := zlib.NewWriter(&compressed)
+	w.Write(store)
+	w.Close()
+
+	objectDir := fmt.Sprintf(".git/objects/%s", hashStr[:2])
+	err = os.MkdirAll(objectDir, 0755)
+	if err != nil {
+		fmt.Printf("failed to create object dir: %s\n", err)
+		os.Exit(1)
+	}
+
+	objectPath := fmt.Sprintf(".git/objects/%s/%s", hashStr[:2], hashStr[2:])
+	err = os.WriteFile(objectPath, compressed.Bytes(), 0644)
+	if err != nil {
+		fmt.Printf("failed to write object: %s\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println(hashStr)
 }
